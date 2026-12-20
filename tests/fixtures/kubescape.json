@@ -1,0 +1,33 @@
+{
+  "resources": [
+    {
+      "resourceID": "api/v1/default/Pod/demo-privileged-pod",
+      "source": {
+        "relativePath": "examples/vulnerable-infra/pod.yaml"
+      },
+      "object": {
+        "kind": "Pod",
+        "metadata": { "name": "demo-privileged-pod" }
+      }
+    }
+  ],
+  "results": [
+    {
+      "resourceID": "api/v1/default/Pod/demo-privileged-pod",
+      "controls": [
+        {
+          "controlID": "C-0057",
+          "name": "Privileged container",
+          "scoreFactor": 8.0,
+          "status": { "status": "failed" }
+        },
+        {
+          "controlID": "C-0014",
+          "name": "Non-root containers",
+          "scoreFactor": 5.0,
+          "status": { "status": "passed" }
+        }
+      ]
+    }
+  ]
+}

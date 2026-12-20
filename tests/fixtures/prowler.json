@@ -1,0 +1,20 @@
+[
+  {
+    "check_id": "ec2_securitygroup_allow_ingress_from_internet_to_tcp_port_22",
+    "status_code": "FAIL",
+    "status_detail": "Security group sg-123 allows SSH from 0.0.0.0/0",
+    "severity": "HIGH",
+    "unmapped": { "check_type": "ec2" },
+    "resources": [
+      { "uid": "arn:aws:ec2:us-east-1:111122223333:security-group/sg-123", "region": "us-east-1" }
+    ],
+    "remediation": { "desc": "Restrict SSH ingress CIDR to corporate VPN." }
+  },
+  {
+    "check_id": "s3_bucket_default_encryption",
+    "status_code": "PASS",
+    "status_detail": "Bucket encrypted",
+    "severity": "MEDIUM",
+    "resources": [{ "uid": "arn:aws:s3:::ok-bucket", "region": "us-east-1" }]
+  }
+]

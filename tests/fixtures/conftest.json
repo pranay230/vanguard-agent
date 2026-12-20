@@ -1,0 +1,20 @@
+[
+  {
+    "filename": "examples/vulnerable-infra/main.tf",
+    "failures": [
+      {
+        "msg": "VGD-NET-001: aws_security_group.open_ssh allows SSH (port 22) from 0.0.0.0/0"
+      }
+    ],
+    "warnings": []
+  },
+  {
+    "filename": "examples/vulnerable-infra/pod.yaml",
+    "failures": [
+      {
+        "msg": "VGD-K8S-001: Container 'app' in Pod 'demo-privileged-pod' must not run privileged"
+      }
+    ],
+    "warnings": []
+  }
+]

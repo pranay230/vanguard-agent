@@ -1,0 +1,26 @@
+[
+  {
+    "check_type": "terraform",
+    "results": {
+      "failed_checks": [
+        {
+          "check_id": "CKV_AWS_24",
+          "check_name": "Ensure no security groups allow ingress from 0.0.0.0:0 to port 22",
+          "resource": "aws_security_group.open_ssh",
+          "file_path": "/examples/vulnerable-infra/main.tf",
+          "file_line_range": [4, 14],
+          "severity": "HIGH",
+          "guideline": "https://docs.prismacloud.io/en/enterprise-edition/policy-reference/aws-policies/aws-networking-policies/networking-1-port-security"
+        },
+        {
+          "check_id": "CKV_AWS_19",
+          "check_name": "Ensure all data stored in the S3 bucket is securely encrypted at rest",
+          "resource": "aws_s3_bucket.insecure_bucket",
+          "file_path": "/examples/vulnerable-infra/main.tf",
+          "file_line_range": [16, 18],
+          "severity": "HIGH"
+        }
+      ]
+    }
+  }
+]

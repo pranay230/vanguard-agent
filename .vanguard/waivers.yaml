@@ -1,0 +1,11 @@
+# Time-bound risk waivers for VanguardAgent.
+# Expired waivers are automatically ignored and findings re-surface.
+waivers: []
+# Example:
+# - id: WVR-001
+#   canonical_id: NET-PUBLIC-SSH
+#   path_glob: "infra/bastion/*.tf"
+#   resource: "aws_security_group.bastion"
+#   owner: "platform-sec@example.com"
+#   reason: "Temporary migration window restricted by VPN NACLs."
+#   expires_at: "2027-01-15"

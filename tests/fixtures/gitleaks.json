@@ -1,0 +1,10 @@
+[
+  {
+    "Description": "Generic API Key",
+    "StartLine": 3,
+    "EndLine": 3,
+    "File": "examples/vulnerable-infra/config.env",
+    "RuleID": "generic-api-key",
+    "Secret": "REDACTED"
+  }
+]

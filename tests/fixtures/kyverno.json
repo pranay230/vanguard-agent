@@ -1,0 +1,31 @@
+{
+  "results": [
+    {
+      "policy": "disallow-privileged-containers",
+      "rule": "check-privileged",
+      "result": "fail",
+      "severity": "high",
+      "message": "VGD-KYV-001: Privileged containers are disallowed.",
+      "resources": [
+        {
+          "kind": "Pod",
+          "name": "demo-privileged-pod",
+          "file": "examples/vulnerable-infra/pod.yaml"
+        }
+      ]
+    },
+    {
+      "policy": "require-run-as-nonroot",
+      "rule": "check-runasnonroot",
+      "result": "pass",
+      "message": "validation rule passed",
+      "resources": [
+        {
+          "kind": "Pod",
+          "name": "ok-pod",
+          "file": "examples/ok/pod.yaml"
+        }
+      ]
+    }
+  ]
+}

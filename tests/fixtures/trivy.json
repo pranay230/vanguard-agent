@@ -1,0 +1,46 @@
+{
+  "Results": [
+    {
+      "Target": "examples/vulnerable-infra/main.tf",
+      "Type": "terraform",
+      "Misconfigurations": [
+        {
+          "ID": "AVD-AWS-0107",
+          "AVDID": "AVD-AWS-0107",
+          "Title": "Security group rule allows unrestricted ingress to port 22",
+          "Description": "Opening SSH to 0.0.0.0/0 exposes instances directly to the internet.",
+          "Severity": "HIGH",
+          "Resolution": "Restrict ingress CIDR block to a trusted bastion/VPN range.",
+          "PrimaryURL": "https://avd.aquasec.com/misconfig/avd-aws-0107",
+          "CauseMetadata": {
+            "Resource": "aws_security_group.open_ssh",
+            "StartLine": 8,
+            "EndLine": 13
+          }
+        },
+        {
+          "ID": "AVD-AWS-0088",
+          "AVDID": "AVD-AWS-0088",
+          "Title": "S3 bucket does not have encryption enabled",
+          "Severity": "HIGH",
+          "Resolution": "Add aws_s3_bucket_server_side_encryption_configuration.",
+          "CauseMetadata": {
+            "Resource": "aws_s3_bucket.insecure_bucket",
+            "StartLine": 16,
+            "EndLine": 18
+          }
+        }
+      ],
+      "Secrets": [
+        {
+          "RuleID": "aws-access-key-id",
+          "Title": "AWS Access Key ID",
+          "Severity": "CRITICAL",
+          "StartLine": 2,
+          "EndLine": 2,
+          "Match": "REDACTED"
+        }
+      ]
+    }
+  ]
+}

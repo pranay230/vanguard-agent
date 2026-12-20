@@ -1,0 +1,17 @@
+{
+  "issues": [
+    {
+      "rule": {
+        "name": "terraform_documented_variables",
+        "severity": "warning",
+        "link": "https://github.com/terraform-linters/tflint-ruleset-terraform"
+      },
+      "message": "variable \"env\" is missing description",
+      "range": {
+        "filename": "examples/vulnerable-infra/variables.tf",
+        "start": { "line": 1 },
+        "end": { "line": 3 }
+      }
+    }
+  ]
+}

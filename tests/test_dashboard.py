@@ -1,0 +1,129 @@
+"""Tests for the Org Security Posture Dashboard store, API, auth, SARIF ingest, and UI."""
+
+from pathlib import Path
+
+import pytest
+from fastapi.testclient import TestClient
+
+from vanguard.dashboard.api import create_app
+from vanguard.dashboard.db import DashboardStore
+
+
+def _sample_report(findings: list[dict], env: str = "prod") -> dict:
+    return {
+        "org": "netblings",
+        "repo": "pranay230/infra",
+        "environment": env,
+        "branch": "main",
+        "commit_sha": "abc123",
+        "report": {
+            "target": "infra",
+            "environment": env,
+            "raw_finding_count": len(findings) + 1,
+            "failed_threshold": any(f["severity"] in {"CRITICAL", "HIGH"} for f in findings),
+            "scanner_results": [{"scanner": "trivy", "status": "ok", "findings": findings}],
+            "findings": findings,
+            "waived_findings": [],
+        },
+    }
+
+
+def test_lifecycle_open_fixed_regressed_and_score(tmp_path: Path):
+    store = DashboardStore(tmp_path / "dash.db")
+    f_ssh = {
+        "fingerprint": "fp-ssh-1",
+        "canonical_id": "NET-PUBLIC-INGRESS",
+        "rule_ids": ["AWS-0107"],
+        "tools": ["trivy"],
+        "severity": "HIGH",
+        "category": "network",
+        "title": "Open SSH",
+        "file_path": "main.tf",
+        "start_line": 12,
+        "resource": "aws_security_group.open_ssh",
+        "action_tier": "needs-security-review",
+    }
+    f_enc = {
+        "fingerprint": "fp-enc-1",
+        "canonical_id": "ENC-S3-KMS",
+        "rule_ids": ["AWS-0132"],
+        "tools": ["trivy"],
+        "severity": "MEDIUM",
+        "category": "encryption",
+        "title": "Missing CMK",
+        "file_path": "main.tf",
+        "start_line": 16,
+        "resource": "aws_s3_bucket.b",
+        "action_tier": "auto-patch-pr",
+    }
+
+    r1 = store.ingest_report(_sample_report([f_ssh, f_enc]))
+    assert r1["opened"] == 2 and r1["fixed"] == 0 and r1["regressed"] == 0
+    s1 = r1["posture_score"]
+
+    # Fix SSH finding -> score improves, status=fixed, MTTR computed.
+    r2 = store.ingest_report(_sample_report([f_enc]))
+    assert r2["fixed"] == 1 and r2["posture_score"] > s1
+    ov = store.get_overview("netblings")
+    assert ov["status_counts"]["fixed"] == 1
+    assert ov["mttr_hours"] is not None
+
+    # Re-introduce SSH finding -> status=regressed.
+    r3 = store.ingest_report(_sample_report([f_ssh, f_enc]))
+    assert r3["regressed"] == 1
+    regressed = store.list_findings(status="regressed")
+    assert len(regressed) == 1 and regressed[0]["canonical_id"] == "NET-PUBLIC-INGRESS"
+
+
+def test_api_endpoints_sarif_and_auth(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.setenv("VANGUARD_DASHBOARD_API_KEY", "secret-token")
+    app = create_app(tmp_path / "api.db")
+    client = TestClient(app)
+
+    assert client.get("/health").status_code == 200
+    assert "VanguardAgent Security Posture Dashboard" in client.get("/").text
+
+    sarif_payload = {
+        "org": "netblings",
+        "repo": "pranay230/k8s",
+        "environment": "staging",
+        "sarif": {
+            "version": "2.1.0",
+            "runs": [
+                {
+                    "tool": {"driver": {"name": "VanguardAgent", "rules": []}},
+                    "results": [
+                        {
+                            "ruleId": "K8S-PRIVILEGED",
+                            "level": "error",
+                            "message": {"text": "Privileged container"},
+                            "partialFingerprints": {"vanguardFingerprint/v1": "fp-k8s-1"},
+                            "locations": [
+                                {
+                                    "physicalLocation": {
+                                        "artifactLocation": {"uri": "pod.yaml"},
+                                        "region": {"startLine": 8},
+                                    }
+                                }
+                            ],
+                            "properties": {"severity": "HIGH", "category": "kubernetes", "tools": ["trivy"]},
+                        }
+                    ],
+                }
+            ],
+        },
+    }
+
+    # Missing token rejected
+    assert client.post("/api/v1/ingest", json=sarif_payload).status_code == 401
+    # Bad token rejected
+    assert client.post("/api/v1/ingest", json=sarif_payload, headers={"Authorization": "Bearer wrong"}).status_code == 401
+    # Valid token accepted
+    ok = client.post("/api/v1/ingest", json=sarif_payload, headers={"Authorization": "Bearer secret-token"})
+    assert ok.status_code == 200
+    assert ok.json()["active_count"] == 1
+
+    assert len(client.get("/api/v1/repos").json()) == 1
+    assert len(client.get("/api/v1/findings?severity=HIGH").json()) == 1
+    assert len(client.get("/api/v1/trends").json()) == 1
+    assert client.get("/api/v1/overview").json()["repo_count"] == 1

@@ -1,0 +1,47 @@
+# VanguardAgent configuration
+environment: dev # dev | staging | prod
+max_iterations: 3
+fail_on_severity: HIGH # CRITICAL | HIGH | MEDIUM | LOW | INFO
+timeout_seconds: 120
+
+scanners:
+  trivy:
+    enabled: true
+  checkov:
+    enabled: true
+  conftest:
+    enabled: true
+    policy_dir: policies/conftest
+  kyverno:
+    enabled: true
+    policy_dir: policies/kyverno
+  gitleaks:
+    enabled: true
+  tflint:
+    enabled: true
+  kubescape:
+    enabled: true
+  # Disabled by default in PR scans because Prowler queries live cloud/K8s APIs.
+  prowler:
+    enabled: false
+    extra_args:
+      - aws
+
+llm:
+  provider: auto # auto | gemini | openai | anthropic | ollama | mock
+  model: ""      # empty = provider default
+  temperature: 0.0
+  max_tokens: 4096
+
+waivers_file: .vanguard/waivers.yaml
+
+guardrails:
+  block_suppression_comments: true
+  block_policy_edits: true
+  require_approval_categories:
+    - network
+    - iam
+    - public_exposure
+  alert_only_categories:
+    - secret
+    - supply_chain
