@@ -37,6 +37,13 @@ llm:
   model: ""               # Empty = provider default
   temperature: 0.0
   max_tokens: 4096
+  # Sensitive paths are excluded from LLM context and automatic remediation.
+  exclude_paths:
+    - ".env*"
+    - "**/*.pem"
+    - "**/*.key"
+    - "**/*.tfstate*"
+    - "**/*.tfvars"
 
 waivers_file: .vanguard/waivers.yaml
 
@@ -75,6 +82,8 @@ waivers:
 | `OPENAI_API_KEY` | OpenAI backend (`gpt-4.1-mini` default) |
 | `ANTHROPIC_API_KEY` | Anthropic backend (`claude-sonnet-4-20250514` default) |
 | `OLLAMA_HOST` | Local Ollama endpoint (default `http://localhost:11434`) |
+| `VANGUARD_DASHBOARD_API_KEY` | Dashboard bearer token; protects API routes |
+| `VANGUARD_DASHBOARD_TOKEN` | Bearer token used by dashboard uploads |
 | `GITHUB_TOKEN` | Required for `--post-pr-comment` |
 | `GITHUB_REPOSITORY` | Fallback `owner/name` for `--post-pr-comment` |
 

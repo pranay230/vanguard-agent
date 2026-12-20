@@ -12,6 +12,9 @@ VanguardAgent is designed as a modular, deterministic-first security pipeline th
 6. **Reporters & Integrations (`reporters/`, `mcp_server.py`)** — Outputs Markdown, SARIF 2.1.0, full JSON (`ScanReport`), idempotent GitHub PR comments, and MCP JSON-RPC 2.0 responses.
 
 ## Extension Points
+- **Coverage gating:** per-asset scanner coverage is included in reports. A scan exits with code `2` when a detected asset type has no successful relevant scanner; patch re-verification fails closed if baseline scanners do not run successfully.
+- **Baseline comparisons:** JSON ScanReport and SARIF fingerprints can be supplied with `--baseline` so CI gates on newly introduced findings while still reporting existing findings.
+- **LLM and policy controls:** configurable sensitive-path exclusions keep selected files out of LLM context. Generated policies are validated with Conftest or Kyverno when available; `--require-validation` makes a passing engine run mandatory.
 - **New scanner:** Subclass `ScannerAdapter` in `src/vanguard/scanners/` and register in `default_adapters()`.
 - **Org dashboard ingestion:** Consume `vanguard-results.json` (`ScanReport`) or `vanguard-findings.sarif` (SARIF 2.1.0) over HTTPS from CI pipelines across all org repositories.
 - **Live runtime/network loop:** Feed Prowler, Kubescape, Cilium/Hubble, or Falco findings into the normalizer and call `policy-gen` to codify preventive Rego/Kyverno rules.

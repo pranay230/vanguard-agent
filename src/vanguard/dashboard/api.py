@@ -62,7 +62,8 @@ DASHBOARD_HTML = """<!doctype html>
       <h1>VanguardAgent Security Posture Dashboard</h1>
       <span>NetBlings.ai &middot; Unified IaC, Kubernetes, Cloud &amp; Secret Visibility</span>
     </div>
-    <button onclick="loadAll()">Refresh</button>
+    <div><input id="dashboard-token" type="password" autocomplete="off" placeholder="Dashboard bearer token" />
+    <button onclick="connectDashboard()">Connect / Refresh</button></div>
   </header>
   <main>
     <section class="kpis" id="kpis"></section>
@@ -105,7 +106,19 @@ DASHBOARD_HTML = """<!doctype html>
   </main>
 <script>
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-async function fetchJson(url) { const r = await fetch(url); if (!r.ok) throw new Error(r.statusText); return r.json(); }
+const tokenKey = 'vanguardDashboardToken';
+function connectDashboard() {
+  const value = document.getElementById('dashboard-token').value.trim();
+  if (value) sessionStorage.setItem(tokenKey, value); else sessionStorage.removeItem(tokenKey);
+  loadAll();
+}
+async function fetchJson(url) {
+  const token = sessionStorage.getItem(tokenKey) || '';
+  const headers = token ? {Authorization: `Bearer ${token}`} : {};
+  const r = await fetch(url, {headers});
+  if (!r.ok) throw new Error(`Dashboard API returned ${r.status}`);
+  return r.json();
+}
 
 async function loadOverview() {
   const d = await fetchJson('/api/v1/overview');
@@ -179,21 +192,37 @@ def create_app(db_path: str | Path = "vanguard-dashboard.db") -> FastAPI:
     )
     app.state.store = store
 
-    def require_ingest_auth(authorization: str | None = Header(default=None)) -> None:
+    def authenticate(authorization: str | None = Header(default=None)) -> dict[str, Any]:
         env_key = os.getenv("VANGUARD_DASHBOARD_API_KEY", "").strip()
         provided = ""
         if authorization and authorization.lower().startswith("bearer "):
             provided = authorization[7:].strip()
 
-        # If an env key is configured or DB tokens exist, enforce auth.
-        if env_key:
-            if not provided or not hmac.compare_digest(provided, env_key):
-                raise HTTPException(status_code=401, detail="Invalid or missing Bearer token.")
-            return
+        auth_required = bool(env_key) or store.has_tokens()
+        if not auth_required:
+            return {"role": "admin", "org_slug": None}
+        if not provided:
+            raise HTTPException(status_code=401, detail="Missing Bearer token.")
+        if env_key and hmac.compare_digest(provided, env_key):
+            return {"role": "admin", "org_slug": None}
         if provided:
             rec = store.verify_token(provided)
             if not rec or rec.get("role") not in {"ingest", "admin"}:
                 raise HTTPException(status_code=401, detail="Invalid or unauthorized Bearer token.")
+            return {**rec, "org_slug": store.org_slug_for_id(str(rec["org_id"]))}
+        raise HTTPException(status_code=401, detail="Invalid or missing Bearer token.")
+
+    def require_admin(authorization: str | None = Header(default=None)) -> dict[str, Any]:
+        principal = authenticate(authorization)
+        if principal.get("role") != "admin":
+            raise HTTPException(status_code=403, detail="Admin token required for dashboard reads.")
+        return principal
+
+    def require_ingest_auth(authorization: str | None = Header(default=None)) -> dict[str, Any]:
+        principal = authenticate(authorization)
+        if principal.get("role") not in {"ingest", "admin"}:
+            raise HTTPException(status_code=403, detail="Ingest token required.")
+        return principal
 
     @app.get("/", response_class=HTMLResponse)
     def index() -> str:
@@ -203,16 +232,21 @@ def create_app(db_path: str | Path = "vanguard-dashboard.db") -> FastAPI:
     def health() -> dict[str, str]:
         return {"status": "ok", "version": __version__}
 
-    @app.post("/api/v1/ingest", dependencies=[Depends(require_ingest_auth)])
-    def ingest(payload: dict[str, Any]) -> dict[str, Any]:
+    @app.post("/api/v1/ingest")
+    def ingest(
+        payload: dict[str, Any], principal: dict[str, Any] = Depends(require_ingest_auth)
+    ) -> dict[str, Any]:
+        payload_org = str(payload.get("org") or "default").strip().lower()
+        if principal.get("role") == "ingest" and payload_org != principal.get("org_slug"):
+            raise HTTPException(status_code=403, detail="Ingest token is scoped to a different organization.")
         return store.ingest_report(payload)
 
     @app.get("/api/v1/overview")
-    def overview(org: str | None = Query(default=None)) -> dict[str, Any]:
+    def overview(org: str | None = Query(default=None), _principal: dict[str, Any] = Depends(require_admin)) -> dict[str, Any]:
         return store.get_overview(org_slug=org)
 
     @app.get("/api/v1/repos")
-    def repos() -> list[dict[str, Any]]:
+    def repos(_principal: dict[str, Any] = Depends(require_admin)) -> list[dict[str, Any]]:
         return store.list_repos()
 
     @app.get("/api/v1/findings")
@@ -224,6 +258,7 @@ def create_app(db_path: str | Path = "vanguard-dashboard.db") -> FastAPI:
         category: str | None = Query(default=None),
         action_tier: str | None = Query(default=None),
         limit: int = Query(default=200, ge=1, le=1000),
+        _principal: dict[str, Any] = Depends(require_admin),
     ) -> list[dict[str, Any]]:
         return store.list_findings(
             repo=repo,
@@ -239,6 +274,7 @@ def create_app(db_path: str | Path = "vanguard-dashboard.db") -> FastAPI:
     def trends(
         repo: str | None = Query(default=None),
         limit: int = Query(default=50, ge=1, le=200),
+        _principal: dict[str, Any] = Depends(require_admin),
     ) -> list[dict[str, Any]]:
         return store.list_trends(repo=repo, limit=limit)
 

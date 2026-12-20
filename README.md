@@ -19,7 +19,7 @@ Most security tools either dump raw noisy JSON from a single scanner or stop at 
 - **Kubescape** (Kubernetes posture & RBAC)
 - **Prowler** (optional live multi-cloud/K8s posture — disabled by default in PR scans)
 
-Missing scanner binaries are gracefully skipped and reported in the coverage table.
+Missing scanner binaries are reported as skipped. A scan exits with code `2` when a detected asset type has no successful relevant scanner, so an uncovered scan cannot pass CI as clean.
 
 ## Quickstart
 
@@ -27,8 +27,9 @@ Missing scanner binaries are gracefully skipped and reported in the coverage tab
 ```bash
 pip install -e ".[dev]"
 pytest -v
-vanguard scan examples/vulnerable-infra --markdown-out vanguard-report.md --sarif-out vanguard-findings.sarif
+vanguard scan examples/vulnerable-infra --markdown-out vanguard-report.md --sarif-out vanguard-findings.sarif --json-out vanguard-results.json
 ```
+To gate only on findings introduced after a saved report, pass `--baseline vanguard-results.json` (or a SARIF 2.1.0 file).
 
 ### 2. Closed-Loop Fix (Dry-Run)
 Set `GEMINI_API_KEY`, `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, or `OLLAMA_HOST`:
@@ -63,9 +64,9 @@ docker run --rm -v "${PWD}/examples/vulnerable-infra:/workspace" vanguard-agent 
 ## Built-In Self-Defense Guardrails
 - **Anti-suppression gate:** blocks `# checkov:skip`, `# trivy:ignore`, `# tfsec:ignore`, `gitleaks:allow`, `nosec`.
 - **Policy-edit lock:** blocks LLM patches that touch `policies/`.
-- **Secret redaction:** masks matched secret values before sending code to any LLM.
+- **Secret redaction:** masks common secret formats and excludes sensitive paths (such as `.env`, private keys, Terraform state, and tfvars) from LLM context by default.
 - **Prompt-injection isolation:** wraps untrusted IaC/findings as data-only blocks.
-- **Sandbox containment:** applies & re-verifies patches inside an isolated temp copy, rejecting syntax errors or regressions.
+- **Sandbox containment:** rejects outside-root and symlink paths, requires successful baseline scanners during re-verification, and accepts only fully resolved patches without regressions.
 - **Time-bound waivers:** `.vanguard/waivers.yaml` automatically expires old exceptions.
 
 ## Documentation

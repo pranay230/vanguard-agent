@@ -6,7 +6,7 @@ Get end-to-end security posture visibility across your Terraform, Kubernetes, He
 
 ### Prerequisites
 - Python **3.11+**
-- Optional scanner binaries on `PATH` (missing ones are skipped cleanly):
+- Optional scanner binaries on `PATH` (missing ones are reported as skipped; the scan exits `2` if any detected asset type has no successful relevant scanner):
   - **Trivy**, **Gitleaks**, **TFLint** (available via `winget`, `brew`, or GitHub Releases)
   - **Checkov** (`pip install checkov`)
   - **Conftest**, **Kyverno CLI**, **Kubescape**, **Prowler**
@@ -37,6 +37,13 @@ Expected behavior:
 - Runs all detected scanners in parallel.
 - Deduplicates overlapping findings into canonical IDs (e.g., `PUB-S3-BLOCK-PUBLIC`, `NET-PUBLIC-INGRESS`, `K8S-PRIVILEGED`).
 - Exits with code **`1`** when any active finding meets `fail_on_severity` (default: `HIGH`).
+- Exits with code **`2`** if any detected asset type has no successful relevant scanner. Skipped scanners remain visible in the report.
+- Empty targets have no asset coverage requirements; missing target paths are errors.
+
+To establish a baseline and fail only on newly introduced findings:
+```bash
+vanguard scan examples/vulnerable-infra --baseline vanguard-results.json
+```
 
 ### Run a Closed-Loop Fix (Dry-Run)
 Set an LLM API key (`GEMINI_API_KEY`, `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, or `OLLAMA_HOST`):
@@ -64,6 +71,9 @@ Copy [`.github/workflows/vanguard-guardrail.yml`](../.github/workflows/vanguard-
 3. Upload `vanguard-findings.sarif` to **GitHub Code Scanning**.
 
 ## Next Steps
+- Sensitive paths such as `.env`, key files, Terraform state, and tfvars are excluded from LLM context and automatic remediation by default.
+- Patch verification requires successful re-runs of baseline scanners and rejects partial fixes.
+- The GitHub Actions workflow keeps the write-capable token out of the scanning process and publishes the summary separately.
 - Customize policies and thresholds: [CONFIGURATION.md](CONFIGURATION.md)
 - Explore all CLI commands: [CLI_REFERENCE.md](CLI_REFERENCE.md)
 - Connect coding agents via MCP: [MCP_INTEGRATION.md](MCP_INTEGRATION.md)

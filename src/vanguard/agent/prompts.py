@@ -4,16 +4,31 @@ from __future__ import annotations
 
 import json
 import re
+import fnmatch
 
 from vanguard.models import Finding
 
 # Heuristic redaction for accidental secret values inside target files before LLM egress.
 _SECRET_PATTERNS = [
-    re.compile(r"AKIA[0-9A-Z]{16}"),
-    re.compile(r"(?i)(aws_secret_access_key|secret_key|api[_-]?key|token|password)\s*[:=]\s*['\"]?([A-Za-z0-9/+=_\-]{12,})['\"]?"),
-    re.compile(r"gh[pousr]_[A-Za-z0-9]{20,}"),
-    re.compile(r"sk-[A-Za-z0-9\-_]{20,}"),
+    re.compile(r"-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----[\s\S]*?-----END (?:RSA |EC |OPENSSH )?PRIVATE KEY-----"),
+    re.compile(r"\beyJ[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]{5,}\b"),
+    re.compile(r"\bAKIA[0-9A-Z]{16}\b"),
+    re.compile(r"\bAIza[0-9A-Za-z_-]{35}\b"),
+    re.compile(r"\bgh[pousr]_[A-Za-z0-9]{20,}\b"),
+    re.compile(r"\bxox[baprs]-[A-Za-z0-9-]{10,}\b"),
+    re.compile(r"\bsk-(?:proj-)?[A-Za-z0-9_-]{20,}\b"),
+    re.compile(r"(?i)(aws_secret_access_key|secret_key|api[_-]?key|access[_-]?token|token|password|client_secret)\s*[:=]\s*(['\"]?)([^\s'\",#}]{8,})\2"),
 ]
+
+
+def is_llm_path_excluded(path: str, patterns: list[str]) -> bool:
+    normalized = path.replace("\\", "/").removeprefix("./")
+    basename = normalized.rsplit("/", 1)[-1]
+    return any(
+        fnmatch.fnmatchcase(normalized, pattern.replace("\\", "/"))
+        or ("/" not in pattern and fnmatch.fnmatchcase(basename, pattern))
+        for pattern in patterns
+    )
 
 PATCH_SYSTEM_PROMPT = """You are VanguardAgent, an Infrastructure-as-Code security remediation engine.
 Rules you MUST follow:
@@ -54,7 +69,7 @@ def redact_secrets(text: str) -> str:
     """Mask likely secret literals before including file text in LLM prompts."""
     redacted = text
     for pattern in _SECRET_PATTERNS:
-        if pattern.groups == 2:
+        if pattern.groups == 3:
             redacted = pattern.sub(lambda m: f'{m.group(1)} = "[REDACTED]"', redacted)
         else:
             redacted = pattern.sub("[REDACTED]", redacted)

@@ -6,8 +6,8 @@ from pathlib import Path
 from typing import Callable
 
 from vanguard.agent.llm import LLMClient
-from vanguard.agent.patcher import parse_patch_proposal
-from vanguard.agent.prompts import PATCH_SYSTEM_PROMPT, build_patch_user_prompt
+from vanguard.agent.patcher import _is_safe_relative_path, parse_patch_proposal
+from vanguard.agent.prompts import PATCH_SYSTEM_PROMPT, build_patch_user_prompt, is_llm_path_excluded
 from vanguard.agent.verifier import verify_proposal_in_sandbox
 from vanguard.config import VanguardConfig
 from vanguard.models import ActionTier, Finding, LoopOutcome, VerificationResult
@@ -21,21 +21,40 @@ def run_remediation_loop(
     llm_client: LLMClient,
     adapters: list[ScannerAdapter] | None = None,
     rescan_fn: Callable[[Path], list[Finding]] | None = None,
+    baseline_scanners: set[str] | None = None,
 ) -> LoopOutcome:
     """Iteratively generate, guard-check, and sandbox-verify patches until clean or exhausted."""
-    fixable = [f for f in findings if f.action_tier != ActionTier.ALERT_ONLY and not f.is_secret]
+    skipped_paths = sorted({
+        f.file_path for f in findings
+        if f.file_path and is_llm_path_excluded(f.file_path, config.llm.exclude_paths)
+    })
+    fixable = [
+        f for f in findings
+        if f.action_tier != ActionTier.ALERT_ONLY
+        and not f.is_secret
+        and not is_llm_path_excluded(f.file_path, config.llm.exclude_paths)
+    ]
     if not fixable:
-        return LoopOutcome(status="no_fixable_findings", iterations_used=0)
+        return LoopOutcome(status="no_fixable_findings", iterations_used=0, skipped_paths=skipped_paths)
 
     allowed_files = {f.file_path for f in fixable if f.file_path}
     original_contents: dict[str, str] = {}
     for rel in sorted(allowed_files):
-        target = repo_root / rel
+        ok, normalized = _is_safe_relative_path(rel, repo_root, allowed_files)
+        if not ok:
+            skipped_paths.append(rel)
+            continue
+        target = repo_root / normalized
         if target.is_file():
-            original_contents[rel] = target.read_text(encoding="utf-8", errors="replace")
+            original_contents[normalized] = target.read_text(encoding="utf-8", errors="replace")
+        else:
+            skipped_paths.append(rel)
+
+    skipped_paths = sorted(set(skipped_paths))
+    fixable = [f for f in fixable if f.file_path in original_contents]
 
     if not original_contents:
-        return LoopOutcome(status="no_fixable_findings", iterations_used=0)
+        return LoopOutcome(status="no_fixable_findings", iterations_used=0, skipped_paths=skipped_paths)
 
     history: list[VerificationResult] = []
     feedback: list[str] = []
@@ -66,11 +85,12 @@ def run_remediation_loop(
         result = verify_proposal_in_sandbox(
             repo_root=repo_root,
             proposal=proposal,
-            baseline_findings=findings,
+            baseline_findings=fixable,
             original_contents=original_contents,
             config=config,
             iteration=iteration,
             allowed_files=set(original_contents.keys()),
+            baseline_scanners=baseline_scanners,
             adapters=adapters,
             rescan_fn=rescan_fn,
         )
@@ -84,6 +104,7 @@ def run_remediation_loop(
                 verification=result,
                 history=history,
                 diff=proposal.raw_diff,
+                skipped_paths=skipped_paths,
             )
 
         feedback = result.rejection_reasons or ["Verification failed; please retry."]
@@ -92,4 +113,5 @@ def run_remediation_loop(
         status="exhausted",
         iterations_used=config.max_iterations,
         history=history,
+        skipped_paths=skipped_paths,
     )

@@ -16,7 +16,7 @@ from vanguard.agent.loop import run_remediation_loop
 from vanguard.agent.policy_gen import generate_policy
 from vanguard.config import VanguardConfig, load_config
 from vanguard.detector import detect_targets
-from vanguard.models import ScanReport, Severity
+from vanguard.models import AssetType, ScanReport, Severity
 from vanguard.normalizer import normalize_and_deduplicate, severity_meets_threshold
 from vanguard.reporters.dashboard import upload_payload, upload_scan_report
 from vanguard.reporters.github_pr import post_or_update_pr_comment
@@ -28,12 +28,26 @@ from vanguard.waivers import apply_waivers, load_waivers
 
 console = Console()
 
+_SECURITY_SCANNERS_BY_ASSET = {
+    AssetType.TERRAFORM: {"trivy", "checkov", "conftest"},
+    AssetType.TERRAFORM_PLAN: {"conftest"},
+    AssetType.KUBERNETES: {"trivy", "checkov", "conftest", "kyverno", "kubescape"},
+    AssetType.HELM: {"trivy", "checkov"},
+    AssetType.DOCKERFILE: {"trivy", "checkov", "conftest"},
+    AssetType.CLOUDFORMATION: {"trivy", "checkov"},
+    AssetType.GENERAL: {"gitleaks"},
+}
+
 
 def execute_scan(
     target: Path,
     config: VanguardConfig,
     changed_files: list[str] | None = None,
 ) -> ScanReport:
+    if not target.exists():
+        raise FileNotFoundError(f"Scan target does not exist: {target}")
+    if not (target.is_dir() or target.is_file()):
+        raise ValueError(f"Scan target is not a regular file or directory: {target}")
     inventory = detect_targets(target, changed_files=changed_files)
     scanner_results = run_scanners(inventory, config)
     raw_findings = [f for r in scanner_results for f in r.findings]
@@ -49,6 +63,16 @@ def execute_scan(
     failed_threshold = any(
         severity_meets_threshold(f.severity, config.fail_on_severity) for f in tiered
     )
+    succeeded = {r.scanner for r in scanner_results if r.status == "ok"}
+    coverage = {
+        asset.value: (
+            "covered"
+            if succeeded & _SECURITY_SCANNERS_BY_ASSET.get(asset, set())
+            else "uncovered"
+        )
+        for asset, paths in inventory.files_by_type.items()
+        if paths
+    }
 
     return ScanReport(
         target=str(target),
@@ -58,6 +82,8 @@ def execute_scan(
         findings=tiered,
         waived_findings=waived,
         expired_waivers=expired,
+        coverage=coverage,
+        failed_coverage=any(value == "uncovered" for value in coverage.values()),
         failed_threshold=failed_threshold,
     )
 
@@ -85,6 +111,12 @@ def _print_summary(report: ScanReport) -> None:
         f"[bold]Active (deduped):[/bold] {len(report.findings)}  "
         f"[bold]Waived:[/bold] {len(report.waived_findings)}"
     )
+    if report.coverage:
+        console.print("Coverage: " + ", ".join(f"{name}={status}" for name, status in sorted(report.coverage.items())))
+    if report.new_findings is not None:
+        console.print(f"Baseline: {len(report.new_findings)} new finding(s) of {len(report.findings)} active.")
+    if report.failed_coverage:
+        console.print("[bold red]Coverage incomplete: at least one detected asset type has no successful security scanner.[/bold red]")
     if report.findings:
         ft = Table(title="Active Findings")
         ft.add_column("Severity")
@@ -110,7 +142,8 @@ def _add_common_scan_args(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--config", help="Path to .vanguard/config.yaml.")
     parser.add_argument("--env", dest="environment", help="Override environment (dev|staging|prod).")
     parser.add_argument("--fail-on", dest="fail_on", help="Fail severity threshold.")
-    parser.add_argument("--changed-files", nargs="*", help="Restrict scan to specific changed files.")
+    parser.add_argument("--changed-files", nargs="*", help="Restrict scan to specific relative changed files.")
+    parser.add_argument("--baseline", help="Previous Vanguard JSON ScanReport or SARIF file; gate only on new findings.")
     parser.add_argument("--markdown-out", help="Write Markdown report to file.")
     parser.add_argument("--sarif-out", help="Write SARIF 2.1.0 report to file.")
     parser.add_argument("--json-out", help="Write full JSON report to file.")
@@ -167,9 +200,15 @@ def cmd_scan(args: argparse.Namespace) -> int:
     target = Path(args.target).resolve()
     cfg = _apply_overrides(load_config(args.config, repo_root=target), args)
     report = execute_scan(target, cfg, changed_files=args.changed_files)
+    if args.baseline:
+        from vanguard.baseline import apply_baseline
+
+        apply_baseline(report, Path(args.baseline), cfg.fail_on_severity)
     _write_outputs(report, args)
     _print_summary(report)
     _maybe_post_comment(report, args)
+    if report.failed_coverage:
+        return 2
     return 1 if report.failed_threshold else 0
 
 
@@ -177,15 +216,43 @@ def cmd_fix(args: argparse.Namespace) -> int:
     target = Path(args.target).resolve()
     cfg = _apply_overrides(load_config(args.config, repo_root=target), args)
     report = execute_scan(target, cfg, changed_files=args.changed_files)
-    if report.findings:
+    if args.baseline:
+        from vanguard.baseline import apply_baseline
+
+        apply_baseline(report, Path(args.baseline), cfg.fail_on_severity)
+    candidates = report.new_findings if report.new_findings is not None else report.findings
+    from vanguard.agent.prompts import is_llm_path_excluded
+
+    has_patchable_findings = any(
+        not f.is_secret
+        and f.action_tier.value != "alert-only"
+        and not is_llm_path_excluded(f.file_path, cfg.llm.exclude_paths)
+        for f in candidates
+    )
+    if has_patchable_findings and not report.failed_coverage:
         llm = build_llm_client(cfg.llm)
-        outcome = run_remediation_loop(target, report.findings, cfg, llm)
+        outcome = run_remediation_loop(
+            target,
+            candidates,
+            cfg,
+            llm,
+            baseline_scanners={r.scanner for r in report.scanner_results if r.status == "ok"},
+        )
         report.loop_outcome = outcome
         if args.patch_out and outcome.diff:
             Path(args.patch_out).write_text(outcome.diff, encoding="utf-8")
         if args.apply and outcome.status == "verified" and outcome.accepted_proposal:
+            from vanguard.agent.patcher import _is_safe_relative_path
+
+            safe_paths = []
+            allowed = {edit.file_path.replace("\\", "/").removeprefix("./") for edit in outcome.accepted_proposal.edits}
             for edit in outcome.accepted_proposal.edits:
-                rel = edit.file_path.replace("\\", "/").removeprefix("./")
+                ok, normalized = _is_safe_relative_path(edit.file_path, target, allowed)
+                if not ok:
+                    console.print(f"[red]Refusing to apply patch: {normalized}[/red]")
+                    return 2
+                safe_paths.append((edit, normalized))
+            for edit, rel in safe_paths:
                 dest = target / rel
                 if edit.mode == "full_file":
                     dest.write_text(edit.replacement_content, encoding="utf-8")
@@ -201,6 +268,8 @@ def cmd_fix(args: argparse.Namespace) -> int:
     _write_outputs(report, args)
     _print_summary(report)
     _maybe_post_comment(report, args)
+    if report.failed_coverage:
+        return 2
     return 0 if (report.loop_outcome and report.loop_outcome.status == "verified") else (1 if report.failed_threshold else 0)
 
 
@@ -208,7 +277,10 @@ def cmd_policy_gen(args: argparse.Namespace) -> int:
     cfg = _apply_overrides(load_config(args.config), args)
     llm = build_llm_client(cfg.llm)
     out_dir = Path(args.output_dir) if args.output_dir else None
-    result = generate_policy(args.requirement, llm, engine=args.engine, output_dir=out_dir)
+    result = generate_policy(
+        args.requirement, llm, engine=args.engine, output_dir=out_dir,
+        require_validation=args.require_validation,
+    )
     console.print(json.dumps(result, indent=2))
     return 0
 
@@ -246,6 +318,14 @@ def cmd_dashboard(args: argparse.Namespace) -> int:
         )
         raise SystemExit(1) from exc
 
+    if args.host not in {"127.0.0.1", "localhost", "::1"}:
+        from vanguard.dashboard.db import DashboardStore
+
+        store = DashboardStore(args.db)
+        if not os.getenv("VANGUARD_DASHBOARD_API_KEY", "").strip() and not store.has_tokens():
+            console.print("[red]Refusing non-local dashboard bind without VANGUARD_DASHBOARD_API_KEY or a configured admin token.[/red]")
+            return 2
+
     app = create_app(db_path=args.db)
     console.print(f"[green]Starting VanguardAgent Posture Dashboard on http://{args.host}:{args.port}[/green]")
     uvicorn.run(app, host=args.host, port=args.port)
@@ -276,6 +356,7 @@ def build_parser() -> argparse.ArgumentParser:
     pol_p.add_argument("requirement", help="Plain-English security rule.")
     pol_p.add_argument("--engine", choices=["conftest", "kyverno"], default="conftest")
     pol_p.add_argument("--output-dir", help="Write generated policy and test files to directory.")
+    pol_p.add_argument("--require-validation", action="store_true", help="Require the policy engine CLI to run generated tests before writing output.")
     pol_p.add_argument("--config", help="Path to .vanguard/config.yaml.")
     pol_p.add_argument("--provider", help="LLM provider override.")
     pol_p.add_argument("--model", help="LLM model override.")

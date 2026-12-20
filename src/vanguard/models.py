@@ -191,6 +191,7 @@ class LoopOutcome(BaseModel):
     verification: VerificationResult | None = None
     history: list[VerificationResult] = Field(default_factory=list)
     diff: str = ""
+    skipped_paths: list[str] = Field(default_factory=list)
 
 
 class ScanReport(BaseModel):
@@ -205,4 +206,8 @@ class ScanReport(BaseModel):
     waived_findings: list[Finding] = Field(default_factory=list)
     expired_waivers: list[str] = Field(default_factory=list)
     loop_outcome: LoopOutcome | None = None
+    coverage: dict[str, str] = Field(default_factory=dict)
+    failed_coverage: bool = False
+    new_findings: list[Finding] | None = None
+    baseline_finding_count: int | None = None
     failed_threshold: bool = False

@@ -50,8 +50,11 @@ def _is_safe_relative_path(rel_path: str, allowed_root: Path, allowed_files: set
         target.relative_to(allowed_root.resolve())
     except ValueError:
         return False, f"Resolved path escapes sandbox root: {rel_path}"
-    if (allowed_root / normalized).is_symlink():
-        return False, f"Refusing to overwrite symlink: {normalized}"
+    cursor = allowed_root.resolve()
+    for part in Path(normalized).parts:
+        cursor = cursor / part
+        if cursor.is_symlink():
+            return False, f"Refusing to read or overwrite symlink path: {normalized}"
     return True, normalized
 
 

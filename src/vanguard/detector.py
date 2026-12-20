@@ -93,11 +93,28 @@ def detect_targets(root: str | Path, changed_files: list[str] | None = None) -> 
     all_files: list[str] = []
 
     if changed_files is not None:
-        candidate_paths = [
-            (root_path / f).resolve() if not Path(f).is_absolute() else Path(f).resolve()
-            for f in changed_files
-        ]
-        candidate_paths = [p for p in candidate_paths if p.is_file()]
+        candidate_paths = []
+        for changed in changed_files:
+            raw = Path(changed)
+            if raw.is_absolute() or ".." in raw.parts:
+                continue
+            lexical = root_path / raw
+            cursor = root_path
+            has_symlink_component = False
+            for part in raw.parts:
+                cursor = cursor / part
+                if cursor.is_symlink():
+                    has_symlink_component = True
+                    break
+            if has_symlink_component:
+                continue
+            candidate = (root_path / raw).resolve()
+            try:
+                candidate.relative_to(root_path)
+            except ValueError:
+                continue
+            if candidate.is_file() and lexical.is_file():
+                candidate_paths.append(candidate)
     else:
         candidate_paths = []
         if root_path.is_file():
@@ -107,10 +124,14 @@ def detect_targets(root: str | Path, changed_files: list[str] | None = None) -> 
             for dirpath, dirnames, filenames in os.walk(root_path):
                 dirnames[:] = [d for d in dirnames if d not in SKIP_DIRS]
                 for fname in filenames:
-                    candidate_paths.append(Path(dirpath) / fname)
+                    candidate = Path(dirpath) / fname
+                    if not candidate.is_symlink():
+                        candidate_paths.append(candidate)
 
     for path in sorted(candidate_paths):
         rel_path = _rel(path, root_path)
+        if Path(rel_path).is_absolute() or ".." in Path(rel_path).parts:
+            continue
         all_files.append(rel_path)
         lower_name = path.name.lower()
         suffix = path.suffix.lower()

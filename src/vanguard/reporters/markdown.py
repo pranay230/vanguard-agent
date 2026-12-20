@@ -13,8 +13,11 @@ def render_markdown_report(report: ScanReport) -> str:
         f"- **Environment:** `{report.environment}`",
         f"- **Raw findings:** {report.raw_finding_count} → **Deduplicated active:** {len(report.findings)} (waived: {len(report.waived_findings)})",
         f"- **Threshold gate:** {'FAILED' if report.failed_threshold else 'PASSED'}",
+        f"- **Scanner coverage gate:** {'FAILED' if report.failed_coverage else 'PASSED'}",
         "",
     ]
+    if report.new_findings is not None:
+        lines.insert(4, f"- **Baseline:** {len(report.new_findings)} new of {len(report.findings)} active findings")
 
     if report.expired_waivers:
         lines.extend(

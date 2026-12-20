@@ -16,7 +16,7 @@ vanguard dashboard --host 127.0.0.1 --port 8000 --db vanguard-dashboard.db
 
 Open `http://127.0.0.1:8000` in your browser.
 
-To protect `/api/v1/ingest` with a bearer token:
+To protect dashboard API routes with a bearer token:
 ```bash
 # PowerShell:
 $env:VANGUARD_DASHBOARD_API_KEY = "replace-with-strong-secret"
@@ -40,6 +40,8 @@ vanguard upload vanguard-results.json \
 ```
 
 Set `VANGUARD_DASHBOARD_TOKEN` in CI to pass `Authorization: Bearer <token>` automatically.
+
+Database tokens created through `DashboardStore.create_token` are organization-scoped: `ingest` tokens may submit only to their own organization, while `admin` tokens can read dashboard APIs. The built-in UI accepts a bearer token in its header. The CLI refuses a non-local bind unless an API key or database token is configured.
 
 ## 3. REST Endpoints
 

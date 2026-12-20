@@ -1,12 +1,14 @@
 """Tests for the Org Security Posture Dashboard store, API, auth, SARIF ingest, and UI."""
 
 from pathlib import Path
+from argparse import Namespace
 
 import pytest
 from fastapi.testclient import TestClient
 
 from vanguard.dashboard.api import create_app
 from vanguard.dashboard.db import DashboardStore
+from vanguard.cli import cmd_dashboard
 
 
 def _sample_report(findings: list[dict], env: str = "prod") -> dict:
@@ -123,7 +125,35 @@ def test_api_endpoints_sarif_and_auth(tmp_path: Path, monkeypatch: pytest.Monkey
     assert ok.status_code == 200
     assert ok.json()["active_count"] == 1
 
-    assert len(client.get("/api/v1/repos").json()) == 1
-    assert len(client.get("/api/v1/findings?severity=HIGH").json()) == 1
-    assert len(client.get("/api/v1/trends").json()) == 1
-    assert client.get("/api/v1/overview").json()["repo_count"] == 1
+    auth = {"Authorization": "Bearer secret-token"}
+    assert len(client.get("/api/v1/repos", headers=auth).json()) == 1
+    assert len(client.get("/api/v1/findings?severity=HIGH", headers=auth).json()) == 1
+    assert len(client.get("/api/v1/trends", headers=auth).json()) == 1
+    assert client.get("/api/v1/overview", headers=auth).json()["repo_count"] == 1
+
+
+def test_database_tokens_are_required_scoped_and_role_checked(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.delenv("VANGUARD_DASHBOARD_API_KEY", raising=False)
+    app = create_app(tmp_path / "token.db")
+    app.state.store.create_token("team-a", "ingest-a", role="ingest")
+    app.state.store.create_token("team-a", "admin-a", role="admin")
+    client = TestClient(app)
+    payload = {"org": "team-a", "repo": "team-a/service", "report": {"findings": []}}
+
+    assert client.post("/api/v1/ingest", json=payload).status_code == 401
+    assert client.get("/api/v1/repos").status_code == 401
+    assert client.post(
+        "/api/v1/ingest", json={**payload, "org": "team-b"},
+        headers={"Authorization": "Bearer ingest-a"},
+    ).status_code == 403
+    assert client.post(
+        "/api/v1/ingest", json=payload, headers={"Authorization": "Bearer ingest-a"}
+    ).status_code == 200
+    assert client.get("/api/v1/repos", headers={"Authorization": "Bearer ingest-a"}).status_code == 403
+    assert client.get("/api/v1/repos", headers={"Authorization": "Bearer admin-a"}).status_code == 200
+
+
+def test_dashboard_refuses_nonlocal_bind_without_auth(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.delenv("VANGUARD_DASHBOARD_API_KEY", raising=False)
+    args = Namespace(host="0.0.0.0", port=8000, db=str(tmp_path / "open.db"))
+    assert cmd_dashboard(args) == 2

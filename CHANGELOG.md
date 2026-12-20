@@ -2,6 +2,20 @@
 
 All notable changes to **VanguardAgent** are documented in this file.
 
+## [Unreleased]
+### Added
+- Per-asset scanner coverage and a fail-closed CLI exit code (`2`) when no relevant scanner succeeds.
+- Baseline comparisons for JSON ScanReport and SARIF inputs through `--baseline`.
+- Policy validation with Conftest/Kyverno when available, plus `policy-gen --require-validation`.
+- Configurable LLM path exclusions with safe defaults for environment files, key material, Terraform state, and tfvars.
+
+### Fixed
+- Patch verification now requires successful baseline scanner re-runs and rejects incomplete fixes.
+- Detector, MCP verification, sandbox copy, and final patch application reject outside-root and symlink paths.
+- Dashboard auth protects reads when configured and scopes database ingest tokens to their organization.
+- PR scans no longer receive a write-capable GitHub token; comment publishing is a separate step.
+- Canonical fingerprints retain distinct findings in one file when scanners omit resource names.
+
 ## [0.3.0] - 2026-12-20
 ### Added
 - **Org Security Posture Dashboard (Phase 1)** under `src/vanguard/dashboard/` (optional extra `.[dashboard]`):

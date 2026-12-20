@@ -186,6 +186,7 @@ class DashboardStore:
             conn.executescript(SCHEMA_SQL)
 
     def create_token(self, org_slug: str, raw_token: str, role: str = "ingest", label: str = "") -> str:
+        org_slug = org_slug.strip().lower()
         now = _now_iso()
         token_id = str(uuid.uuid4())
         with self._conn() as conn:
@@ -203,6 +204,15 @@ class DashboardStore:
                 (_hash_token(raw_token),),
             ).fetchone()
             return dict(row) if row else None
+
+    def has_tokens(self) -> bool:
+        with self._conn() as conn:
+            return conn.execute("SELECT 1 FROM api_tokens LIMIT 1").fetchone() is not None
+
+    def org_slug_for_id(self, org_id: str) -> str | None:
+        with self._conn() as conn:
+            row = conn.execute("SELECT slug FROM organizations WHERE id = ?", (org_id,)).fetchone()
+            return str(row["slug"]) if row else None
 
     def _ensure_org(self, conn: sqlite3.Connection, slug: str, name: str, now: str) -> str:
         row = conn.execute("SELECT id FROM organizations WHERE slug = ?", (slug,)).fetchone()
@@ -279,7 +289,11 @@ class DashboardStore:
                 for s in (report.get("scanner_results") or [])
             ]
             raw_count = int(report.get("raw_finding_count") or len(active_findings))
-            failed_threshold = bool(report.get("failed_threshold", False))
+            failed_threshold = bool(report.get("failed_threshold", False) or report.get("failed_coverage", False))
+            scanner_coverage.extend(
+                {"asset": asset, "status": status}
+                for asset, status in (report.get("coverage") or {}).items()
+            )
             loop = report.get("loop_outcome") or {}
             loop_status = str(loop.get("status") or "") if isinstance(loop, dict) else ""
             loop_iterations = int(loop.get("iterations_used") or 0) if isinstance(loop, dict) else 0

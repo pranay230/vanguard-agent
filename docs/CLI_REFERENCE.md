@@ -12,6 +12,7 @@ Runs all enabled scanners, normalizes and deduplicates findings, applies waivers
 | `--env ENV` | Override environment (`dev`, `staging`, `prod`) |
 | `--fail-on SEV` | Fail threshold (`CRITICAL`, `HIGH`, `MEDIUM`, `LOW`, `INFO`) |
 | `--changed-files [FILES...]` | Restrict scan to specific relative file paths |
+| `--baseline PATH` | Compare against a prior Vanguard JSON report or SARIF file; fail only on new findings |
 | `--markdown-out PATH` | Write Markdown report (for PRs or reviews) |
 | `--sarif-out PATH` | Write SARIF 2.1.0 report (GitHub Code Scanning / dashboard ingestion) |
 | `--json-out PATH` | Write full structured JSON `ScanReport` (dashboard ingestion) |
@@ -19,7 +20,9 @@ Runs all enabled scanners, normalizes and deduplicates findings, applies waivers
 | `--repo OWNER/NAME` | GitHub repository for PR comment |
 | `--pr-number N` | Pull Request number |
 
-**Exit Codes:** `0` = passed threshold, `1` = active finding meets/exceeds `--fail-on`.
+**Exit Codes:** `0` = passed threshold and scanner coverage, `1` = active finding meets/exceeds `--fail-on`, `2` = a detected asset type has no successful relevant scanner.
+
+Reports include per-asset coverage. Missing optional scanners remain visible as skipped, while CI fails when an asset type has no successful security scanner.
 
 ## `vanguard fix [target]`
 Executes the closed-loop **Scan → Patch → Sandbox Re-Verify** workflow. Supports all `scan` flags plus:
@@ -45,6 +48,7 @@ vanguard policy-gen "Deny S3 buckets without KMS encryption" \
 | :--- | :--- |
 | `--engine {conftest,kyverno}` | Target policy engine (default: `conftest`) |
 | `--output-dir PATH` | Directory where policy and test files are written |
+| `--require-validation` | Require Conftest or Kyverno to run generated tests before writing output files |
 | `--config`, `--provider`, `--model` | Config/LLM overrides |
 
 ## `vanguard mcp` / `vanguard-mcp`

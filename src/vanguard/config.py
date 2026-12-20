@@ -22,6 +22,13 @@ class LLMConfig(BaseModel):
     model: str = ""
     temperature: float = 0.0
     max_tokens: int = 4096
+    exclude_paths: list[str] = Field(default_factory=lambda: [
+        ".env", ".env.*", "**/.env", "**/.env.*", "credentials", "credentials.*",
+        "secrets.*", "*.tfvars", "**/*.tfvars", "*.pem", "**/*.pem",
+        "*.key", "**/*.key", "*.p12", "**/*.p12", "*.pfx", "**/*.pfx",
+        "*.tfstate", "**/*.tfstate", "*.tfstate.*", "**/*.tfstate.*",
+        "**/credentials", "**/credentials.*", "**/secrets.*",
+    ])
 
 
 class GuardrailConfig(BaseModel):

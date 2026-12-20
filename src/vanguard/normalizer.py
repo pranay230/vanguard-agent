@@ -96,7 +96,12 @@ def compute_fingerprint(finding: Finding) -> str:
     key_id = finding.canonical_id or finding.rule_id
     # Coarse line bucket (5-line window) lets scanners pointing at block start vs attribute line merge.
     if finding.canonical_id:
-        location = f"{file_norm}:{(finding.resource or '').lower()}" if finding.resource else file_norm
+        resource = (finding.resource or "").strip().lower()
+        if resource:
+            location = f"{file_norm}:{resource}"
+        else:
+            # Preserve distinct instances when adapters do not supply a resource name.
+            location = f"{file_norm}:{(finding.start_line - 1) // 5}"
         raw = f"{key_id}|{location}"
     else:
         bucket = (finding.start_line - 1) // 5

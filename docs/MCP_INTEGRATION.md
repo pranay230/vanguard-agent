@@ -39,4 +39,7 @@ If using a project virtualenv on Windows, point `command` to the full path:
 ## Security Model
 - Never executes arbitrary shell commands from tool arguments (`shell=False` always).
 - `vanguard_verify_patch` writes only to an isolated temp sandbox copy — it never mutates the caller's repository.
+- Patch verification refuses to pass if baseline scanners do not successfully run again, or if any baseline finding remains unresolved.
+- `vanguard_scan` returns an MCP tool error when any detected asset type has no successful relevant scanner.
+- Scan and patch paths must stay inside the target root; outside-root changed-file paths and symlink targets are rejected.
 - Any edit containing suppression annotations (`# checkov:skip`, `# trivy:ignore`, `# tfsec:ignore`, `gitleaks:allow`, `nosec`) or touching `policies/` returns `isError: true`.

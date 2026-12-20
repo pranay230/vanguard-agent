@@ -29,6 +29,8 @@ pytest -v
 
 - [ ] `pytest -v` passes with zero errors.
 - [ ] New scanner/parser code includes fixture-based unit tests (no live network/binaries required in unit tests).
+- [ ] Coverage-gate tests cover missing/error scanners; patch re-scans never accept empty results without successful baseline scanners.
+- [ ] Path and LLM-context changes test traversal, symlinks, sensitive-path exclusion, and secret redaction.
 - [ ] Self-defense guardrails (secret redaction, anti-suppression, sandbox containment) are preserved.
 - [ ] Docs (`README.md` / `CHANGELOG.md`) are updated if CLI flags, config keys, or MCP tools changed.
 

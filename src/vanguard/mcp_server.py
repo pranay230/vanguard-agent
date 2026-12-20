@@ -110,17 +110,29 @@ def call_tool(name: str, arguments: dict[str, Any]) -> dict[str, Any]:
             cfg.environment = str(arguments["environment"])
         changed = arguments.get("changed_files")
         report = execute_scan(target, cfg, changed_files=changed)
-        return _tool_result(report.model_dump(mode="json"))
+        return _tool_result(report.model_dump(mode="json"), is_error=report.failed_coverage)
 
     if name == "vanguard_verify_patch":
+        from vanguard.agent.patcher import _is_safe_relative_path
+
         target = Path(str(arguments["target"])).resolve()
         cfg = load_config(repo_root=target)
         baseline_report = execute_scan(target, cfg)
+        if baseline_report.failed_coverage:
+            return _tool_result(
+                {"error": "Patch verification blocked because baseline scanner coverage is insufficient.", "coverage": baseline_report.coverage},
+                is_error=True,
+            )
         edits = [FileEdit.model_validate(e) for e in arguments.get("edits", [])]
         proposal = PatchProposal(edits=edits, rationale=str(arguments.get("rationale", "")))
-        allowed_files = {e.file_path.replace("\\", "/").removeprefix("./") for e in edits}
+        allowed_files: set[str] = set()
         original_contents: dict[str, str] = {}
-        for rel in allowed_files:
+        for edit in edits:
+            ok, rel = _is_safe_relative_path(edit.file_path, target, None)
+            if not ok:
+                return _tool_result(f"Patch verification blocked: {rel}", is_error=True)
+            edit.file_path = rel
+            allowed_files.add(rel)
             p = target / rel
             if p.is_file():
                 original_contents[rel] = p.read_text(encoding="utf-8", errors="replace")
@@ -132,6 +144,7 @@ def call_tool(name: str, arguments: dict[str, Any]) -> dict[str, Any]:
             config=cfg,
             iteration=1,
             allowed_files=allowed_files,
+            baseline_scanners={r.scanner for r in baseline_report.scanner_results if r.status == "ok"},
         )
         return _tool_result(
             {

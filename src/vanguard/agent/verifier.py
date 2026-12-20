@@ -44,9 +44,15 @@ def _validate_syntax(sandbox_root: Path, edited_rel_paths: list[str]) -> list[st
 
 def copy_to_sandbox(repo_root: Path, sandbox_root: Path) -> None:
     """Copy repo files into a clean temporary sandbox, skipping VCS/cache directories."""
-    ignore = shutil.ignore_patterns(
+    base_ignore = shutil.ignore_patterns(
         ".git", ".terraform", ".venv", "venv", "__pycache__", "node_modules", ".pytest_cache"
     )
+
+    def ignore(directory: str, names: list[str]) -> set[str]:
+        ignored = set(base_ignore(directory, names))
+        ignored.update(name for name in names if (Path(directory) / name).is_symlink())
+        return ignored
+
     shutil.copytree(repo_root, sandbox_root, ignore=ignore, dirs_exist_ok=True)
 
 
@@ -58,6 +64,7 @@ def verify_proposal_in_sandbox(
     config: VanguardConfig,
     iteration: int,
     allowed_files: set[str],
+    baseline_scanners: set[str] | None = None,
     adapters: list[ScannerAdapter] | None = None,
     rescan_fn: Callable[[Path], list[Finding]] | None = None,
 ) -> VerificationResult:
@@ -106,6 +113,21 @@ def verify_proposal_in_sandbox(
         else:
             inventory = detect_targets(sandbox_root)
             scanner_results = run_scanners(inventory, config, adapters=adapters)
+            succeeded = {r.scanner for r in scanner_results if r.status == "ok"}
+            required = baseline_scanners if baseline_scanners is not None else succeeded
+            missing = required - succeeded
+            if not required or missing:
+                missing_text = ", ".join(sorted(missing or required))
+                return VerificationResult(
+                    accepted=False,
+                    iteration=iteration,
+                    before_count=len(baseline_findings),
+                    after_count=len(baseline_findings),
+                    remaining_fingerprints=sorted(before_fps),
+                    rejection_reasons=[
+                        f"Re-scan coverage is insufficient; required successful scanner(s): {missing_text or 'at least one scanner'}."
+                    ],
+                )
             raw_findings = [f for r in scanner_results for f in r.findings]
             after_findings = normalize_and_deduplicate(raw_findings)
 
@@ -120,6 +142,8 @@ def verify_proposal_in_sandbox(
             reasons.append(f"Patch introduced {len(regressions)} new finding(s): {reg_desc}")
         if not resolved:
             reasons.append("Patch did not resolve any baseline security findings.")
+        if remaining:
+            reasons.append(f"Patch left {len(remaining)} baseline finding(s) unresolved.")
 
         accepted = not reasons
         return VerificationResult(
