@@ -2,6 +2,12 @@
 
 Thank you for contributing to **VanguardAgent** by **NetBlings.ai**! Contributions of scanner adapters, policy packs, normalizer mappings, bug fixes, and documentation are welcome.
 
+## Security Change Approval
+
+Security-sensitive changes require prior approval from the project owner, [@pranay230](https://github.com/pranay230), before implementation begins. This includes new security features and changes to authentication, authorization, secret handling, scanner coverage, policy enforcement, patch verification, sandboxing, subprocess execution, CI permissions, or vulnerability reporting. Open a feature request or draft PR describing the threat model, intended behavior, and tests, then wait for explicit approval before coding. Do not include exploit details or live credentials in public issues; use GitHub Private Vulnerability Reporting for suspected vulnerabilities.
+
+Pull requests that touch security-sensitive paths must request review from @pranay230 and carry the `needs-security-review` label. CODEOWNERS routes these files for review when GitHub branch protection is configured to require code-owner approval. Until that repository setting is enabled, the review request is advisory and direct pushes or merges may bypass it.
+
 ## Local Development Setup
 
 ```bash
@@ -33,6 +39,7 @@ pytest -v
 - [ ] Path and LLM-context changes test traversal, symlinks, sensitive-path exclusion, and secret redaction.
 - [ ] Self-defense guardrails (secret redaction, anti-suppression, sandbox containment) are preserved.
 - [ ] Docs (`README.md` / `CHANGELOG.md`) are updated if CLI flags, config keys, or MCP tools changed.
+- [ ] Security-sensitive changes were approved by @pranay230 before implementation and received the required security review.
 
 ## License
 

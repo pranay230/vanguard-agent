@@ -1,0 +1,15 @@
+# Security-sensitive code and policies require @pranay230 review.
+/src/vanguard/agent/ @pranay230
+/src/vanguard/scanners/ @pranay230
+/src/vanguard/dashboard/ @pranay230
+/src/vanguard/baseline.py @pranay230
+/src/vanguard/cli.py @pranay230
+/src/vanguard/config.py @pranay230
+/src/vanguard/detector.py @pranay230
+/src/vanguard/mcp_server.py @pranay230
+/src/vanguard/normalizer.py @pranay230
+/policies/ @pranay230
+/.github/workflows/ @pranay230
+/SECURITY.md @pranay230
+/CONTRIBUTING.md @pranay230
+/.github/CODEOWNERS @pranay230
